@@ -57,7 +57,15 @@ typedef struct
     float p2p_x_g;
     float p2p_y_g;
     float p2p_z_g;
+
+    float vibration_level_g;
 } ADXL355_Features;
+
+typedef enum
+{
+    MACHINE_STATE_IDLE,
+    MACHINE_STATE_RUNNING
+} MachineState;
 
 /* USER CODE END PTD */
 
@@ -70,6 +78,8 @@ typedef struct
 #define ADXL355_SENSITIVITY_LSB_PER_G 256000.0f
 
 #define FFT_MAX_ANALYSIS_BIN 128
+
+#define VIBRATION_RUNNING_THRESHOLD_G 0.01f
 
 /* USER CODE END PD */
 
@@ -173,7 +183,7 @@ static uint16_t FindDominantBin(void)
 {
     uint16_t dominant_bin = 1;
 
-    for (uint16_t i = 2; i < ADXL355_BUFFER_SIZE / 2; i++)
+    for (uint16_t i = 2; i <= FFT_MAX_ANALYSIS_BIN; i++)
     {
     	if (fft_magnitude[i] > fft_magnitude[dominant_bin])
     	{
@@ -280,6 +290,23 @@ static void ProcessBuffer(const ADXL355_Buffer *buffer, ADXL355_Features *featur
     features->p2p_x_g = (max_x - min_x) / ADXL355_SENSITIVITY_LSB_PER_G;
     features->p2p_y_g = (max_y - min_y) / ADXL355_SENSITIVITY_LSB_PER_G;
     features->p2p_z_g = (max_z - min_z) / ADXL355_SENSITIVITY_LSB_PER_G;
+
+    features->vibration_level_g = sqrtf(
+        features->std_x_g * features->std_x_g +
+        features->std_y_g * features->std_y_g +
+        features->std_z_g * features->std_z_g
+    );
+}
+
+
+static MachineState ClassifyMachineState(float vibration_level_g)
+{
+    if (vibration_level_g >= VIBRATION_RUNNING_THRESHOLD_G)
+    {
+        return MACHINE_STATE_RUNNING;
+    }
+
+    return MACHINE_STATE_IDLE;
 }
 
 
@@ -390,6 +417,7 @@ int main(void)
 		  float dominant_magnitude = fft_magnitude[dominant_bin];
 		  float noise_floor = ComputeNoiseFloor();
 		  float peak_ratio = fft_magnitude[dominant_bin] / noise_floor;
+		  MachineState machine_state = ClassifyMachineState(features.vibration_level_g);
 
 		  uint32_t processing_cycles = DWT->CYCCNT - start_cycles;
 		  uint32_t processing_time_ms = HAL_GetTick() - start;
@@ -401,6 +429,10 @@ int main(void)
 		  len = snprintf(msg, sizeof(msg), "Y: mean=%fg, std=%fg, p2p=%fg\r\n", features.mean_y_g, features.std_y_g, features.p2p_y_g);
 		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
 		  len = snprintf(msg, sizeof(msg), "Z: mean=%fg, std=%fg, p2p=%fg\r\n", features.mean_z_g, features.std_z_g, features.p2p_z_g);
+		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
+		  len = snprintf(msg, sizeof(msg), "Vibration level: %f g\r\n", features.vibration_level_g);
+		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
+		  len = snprintf(msg, sizeof(msg), "Machine state: %s\r\n", machine_state == MACHINE_STATE_RUNNING ? "RUNNING" : "IDLE");
 		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
 		  len = snprintf(msg, sizeof(msg), "Buffer at %p done being processed.\r\n", (void *)buffer_to_process);
 		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);

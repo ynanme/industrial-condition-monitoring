@@ -447,3 +447,25 @@
 - Recomputed the FFT offline and confirmed that the observed spectral peaks were already present in the acquired signal.
 - Closed the FFT outlier investigation: no software-processing bug was identified.
 - Removed the temporary diagnostics and restored the clean V2 processing path, with continuous acquisition running without errors or dropped buffers.
+
+## Session 40 — First rotating machinery experiment
+
+- Set up a 5 V fan power supply using a USB-C PD trigger module.
+- Investigated mechanical mounting issues that initially prevented the fan from rotating.
+- Successfully acquired vibration data with the ADXL355 mounted on the stationary rear side of the fan.
+- Recorded and compared fan OFF and fan ON measurements.
+- Observed a significant increase in standard deviation, peak-to-peak acceleration and FFT peak magnitude during rotation.
+- Identified recurring dominant frequencies around 111 Hz, 223 Hz and 449 Hz, suggesting a possible harmonic relationship.
+- Observed continuous acquisition without reported buffer drops, DMA start failures or SPI errors.
+- Next session: interpret the experimental results, improve the mechanical mounting and perform a repeatable OFF–ON–OFF experiment.
+
+## Session 41 — Vibration-based machine state classification
+
+- Interpreted the experimental vibration measurements acquired in Session 40.
+- Introduced the concepts of normal operating baseline, rotational frequency, harmonics and blade passing frequency.
+- Clarified the complementary roles of time-domain and frequency-domain features.
+- Introduced a global vibration level combining the standard deviations of all three axes.
+- Defined a configurable vibration threshold based on the experimental fan measurements.
+- Implemented the first machine state classifier with IDLE and RUNNING states.
+- Validated state transitions through manual vibration of the ADXL355.
+- Next step: stabilize state transitions and introduce anomaly detection.
