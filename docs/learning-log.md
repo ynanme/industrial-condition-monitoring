@@ -469,3 +469,12 @@
 - Implemented the first machine state classifier with IDLE and RUNNING states.
 - Validated state transitions through manual vibration of the ADXL355.
 - Next step: stabilize state transitions and introduce anomaly detection.
+
+## Session 42 — Machine state stabilization and anomaly detection
+
+- Introduced hysteresis to prevent state chattering.
+- Implemented temporal persistence using consecutive buffer confirmation.
+- Introduced an ANOMALY state based on excessive vibration levels.
+- Implemented candidate state tracking to ensure consistent transition confirmation.
+- Validated state transitions through manual vibration testing.
+- Next step: extend anomaly detection using complementary signal features.

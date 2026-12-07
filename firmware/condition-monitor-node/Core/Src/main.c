@@ -64,7 +64,8 @@ typedef struct
 typedef enum
 {
     MACHINE_STATE_IDLE,
-    MACHINE_STATE_RUNNING
+    MACHINE_STATE_RUNNING,
+	MACHINE_STATE_ANOMALY
 } MachineState;
 
 /* USER CODE END PTD */
@@ -79,7 +80,10 @@ typedef enum
 
 #define FFT_MAX_ANALYSIS_BIN 128
 
-#define VIBRATION_RUNNING_THRESHOLD_G 0.01f
+#define VIBRATION_IDLE_THRESHOLD_G     0.005f
+#define VIBRATION_RUNNING_THRESHOLD_G  0.01f
+#define VIBRATION_ANOMALY_THRESHOLD_G  0.25f
+#define STATE_CONFIRMATION_BUFFERS     3U
 
 /* USER CODE END PD */
 
@@ -299,14 +303,44 @@ static void ProcessBuffer(const ADXL355_Buffer *buffer, ADXL355_Features *featur
 }
 
 
-static MachineState ClassifyMachineState(float vibration_level_g)
+static MachineState ClassifyMachineState(float vibration_level_g, MachineState previous_state)
 {
-    if (vibration_level_g >= VIBRATION_RUNNING_THRESHOLD_G)
+    if (vibration_level_g >= VIBRATION_ANOMALY_THRESHOLD_G)
+    {
+        return MACHINE_STATE_ANOMALY;
+    }
+
+    if (vibration_level_g <= VIBRATION_IDLE_THRESHOLD_G)
+    {
+        return MACHINE_STATE_IDLE;
+    }
+
+    if (vibration_level_g >= VIBRATION_RUNNING_THRESHOLD_G ||
+        previous_state == MACHINE_STATE_ANOMALY)
     {
         return MACHINE_STATE_RUNNING;
     }
 
-    return MACHINE_STATE_IDLE;
+    return previous_state;
+}
+
+
+static const char *MachineStateToString(MachineState state)
+{
+    switch (state)
+    {
+        case MACHINE_STATE_IDLE:
+            return "IDLE";
+
+        case MACHINE_STATE_RUNNING:
+            return "RUNNING";
+
+        case MACHINE_STATE_ANOMALY:
+            return "ANOMALY";
+
+        default:
+            return "UNKNOWN";
+    }
 }
 
 
@@ -383,7 +417,9 @@ int main(void)
 
 
   uint32_t processed_buffer_count = 0;
-
+  MachineState machine_state = MACHINE_STATE_IDLE;
+  MachineState previous_candidate_state = MACHINE_STATE_IDLE;
+  uint32_t state_transition_count = 0;
 
   /* USER CODE END 2 */
 
@@ -417,7 +453,29 @@ int main(void)
 		  float dominant_magnitude = fft_magnitude[dominant_bin];
 		  float noise_floor = ComputeNoiseFloor();
 		  float peak_ratio = fft_magnitude[dominant_bin] / noise_floor;
-		  MachineState machine_state = ClassifyMachineState(features.vibration_level_g);
+
+		  MachineState candidate_state = ClassifyMachineState(features.vibration_level_g, machine_state);
+
+		  if (candidate_state == machine_state)
+		  {
+		      state_transition_count = 0;
+		  }
+		  else if (candidate_state == previous_candidate_state)
+		  {
+		      state_transition_count++;
+		  }
+		  else
+		  {
+		      state_transition_count = 1;
+		  }
+
+		  if (state_transition_count >= STATE_CONFIRMATION_BUFFERS)
+		  {
+		      machine_state = candidate_state;
+		      state_transition_count = 0;
+		  }
+
+		  previous_candidate_state = candidate_state;
 
 		  uint32_t processing_cycles = DWT->CYCCNT - start_cycles;
 		  uint32_t processing_time_ms = HAL_GetTick() - start;
@@ -432,7 +490,7 @@ int main(void)
 		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
 		  len = snprintf(msg, sizeof(msg), "Vibration level: %f g\r\n", features.vibration_level_g);
 		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg), "Machine state: %s\r\n", machine_state == MACHINE_STATE_RUNNING ? "RUNNING" : "IDLE");
+		  len = snprintf(msg, sizeof(msg), "Machine state: %s\r\n", MachineStateToString(machine_state));
 		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
 		  len = snprintf(msg, sizeof(msg), "Buffer at %p done being processed.\r\n", (void *)buffer_to_process);
 		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
