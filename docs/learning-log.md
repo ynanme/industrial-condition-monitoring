@@ -478,3 +478,14 @@
 - Implemented candidate state tracking to ensure consistent transition confirmation.
 - Validated state transitions through manual vibration testing.
 - Next step: extend anomaly detection using complementary signal features.
+
+## Session 43 — Feature-based anomaly detection
+
+- Explored the complementary roles of time-domain and frequency-domain features.
+- Introduced maximum peak-to-peak acceleration across the three axes.
+- Distinguished persistent machine conditions from transient events.
+- Implemented independent shock event detection.
+- Defined provisional expected frequency bands based on experimental fan measurements.
+- Implemented spectral anomaly detection using dominant frequency, magnitude and peak ratio.
+- Verified detection logic through manual vibration testing.
+- Next step: implement structured UART telemetry for the Linux gateway.

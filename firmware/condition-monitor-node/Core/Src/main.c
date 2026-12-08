@@ -24,6 +24,7 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <stdbool.h>
 
 #include "arm_math.h"
 
@@ -59,6 +60,7 @@ typedef struct
     float p2p_z_g;
 
     float vibration_level_g;
+    float max_p2p_g;
 } ADXL355_Features;
 
 typedef enum
@@ -84,6 +86,11 @@ typedef enum
 #define VIBRATION_RUNNING_THRESHOLD_G  0.01f
 #define VIBRATION_ANOMALY_THRESHOLD_G  0.25f
 #define STATE_CONFIRMATION_BUFFERS     3U
+
+#define P2P_SHOCK_THRESHOLD_G 1.0f
+
+#define SPECTRAL_MIN_MAGNITUDE_G  0.01f
+#define SPECTRAL_MIN_PEAK_RATIO   10.0f
 
 /* USER CODE END PD */
 
@@ -300,22 +307,24 @@ static void ProcessBuffer(const ADXL355_Buffer *buffer, ADXL355_Features *featur
         features->std_y_g * features->std_y_g +
         features->std_z_g * features->std_z_g
     );
+    features->max_p2p_g = fmaxf(features->p2p_x_g, fmaxf(features->p2p_y_g, features->p2p_z_g));
 }
 
 
-static MachineState ClassifyMachineState(float vibration_level_g, MachineState previous_state)
+static MachineState ClassifyMachineState(const ADXL355_Features *features, MachineState previous_state, bool spectral_anomaly)
 {
-    if (vibration_level_g >= VIBRATION_ANOMALY_THRESHOLD_G)
-    {
-        return MACHINE_STATE_ANOMALY;
-    }
+	if (features->vibration_level_g >= VIBRATION_ANOMALY_THRESHOLD_G ||
+	    spectral_anomaly)
+	{
+	    return MACHINE_STATE_ANOMALY;
+	}
 
-    if (vibration_level_g <= VIBRATION_IDLE_THRESHOLD_G)
+    if (features->vibration_level_g <= VIBRATION_IDLE_THRESHOLD_G)
     {
         return MACHINE_STATE_IDLE;
     }
 
-    if (vibration_level_g >= VIBRATION_RUNNING_THRESHOLD_G ||
+    if (features->vibration_level_g >= VIBRATION_RUNNING_THRESHOLD_G ||
         previous_state == MACHINE_STATE_ANOMALY)
     {
         return MACHINE_STATE_RUNNING;
@@ -343,6 +352,27 @@ static const char *MachineStateToString(MachineState state)
     }
 }
 
+
+static bool DetectShock(const ADXL355_Features *features)
+{
+    return features->max_p2p_g >= P2P_SHOCK_THRESHOLD_G;
+}
+
+
+static bool IsExpectedFrequency(float frequency_hz)
+{
+    return (frequency_hz >= 100.0f && frequency_hz <= 120.0f) ||
+           (frequency_hz >= 210.0f && frequency_hz <= 235.0f) ||
+           (frequency_hz >= 430.0f && frequency_hz <= 465.0f);
+}
+
+
+static bool DetectSpectralAnomaly(float frequency_hz, float magnitude_g, float peak_ratio)
+{
+    return !IsExpectedFrequency(frequency_hz) &&
+           magnitude_g >= SPECTRAL_MIN_MAGNITUDE_G &&
+           peak_ratio >= SPECTRAL_MIN_PEAK_RATIO;
+}
 
 /* USER CODE END 0 */
 
@@ -454,7 +484,14 @@ int main(void)
 		  float noise_floor = ComputeNoiseFloor();
 		  float peak_ratio = fft_magnitude[dominant_bin] / noise_floor;
 
-		  MachineState candidate_state = ClassifyMachineState(features.vibration_level_g, machine_state);
+		  bool spectral_anomaly =
+		      features.vibration_level_g >= VIBRATION_RUNNING_THRESHOLD_G &&
+		      DetectSpectralAnomaly(dominant_frequency_hz,
+		                            dominant_magnitude,
+		                            peak_ratio);
+
+		  MachineState candidate_state =
+		      ClassifyMachineState(&features, machine_state, spectral_anomaly);
 
 		  if (candidate_state == machine_state)
 		  {
@@ -491,6 +528,14 @@ int main(void)
 		  len = snprintf(msg, sizeof(msg), "Vibration level: %f g\r\n", features.vibration_level_g);
 		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
 		  len = snprintf(msg, sizeof(msg), "Machine state: %s\r\n", MachineStateToString(machine_state));
+		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
+		  len = snprintf(msg, sizeof(msg), "Events: %s\r\n", DetectShock(&features) ? "SHOCK" : "NONE");
+		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
+		  len = snprintf(msg, sizeof(msg),
+		                 "Anomaly indicators: vibration=%u, spectral=%u\r\n",
+		                 (unsigned int)(features.vibration_level_g >=
+		                                VIBRATION_ANOMALY_THRESHOLD_G),
+		                 (unsigned int)spectral_anomaly);
 		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
 		  len = snprintf(msg, sizeof(msg), "Buffer at %p done being processed.\r\n", (void *)buffer_to_process);
 		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
