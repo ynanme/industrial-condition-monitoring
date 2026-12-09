@@ -489,3 +489,14 @@
 - Implemented spectral anomaly detection using dominant frequency, magnitude and peak ratio.
 - Verified detection logic through manual vibration testing.
 - Next step: implement structured UART telemetry for the Linux gateway.
+
+## Session 44 — Structured UART telemetry
+
+- Explored serialization formats and selected NDJSON for UART telemetry.
+- Introduced newline-based message framing and data correlation.
+- Defined a versioned telemetry schema grouping acceleration, spectrum, condition onitoring and firmware diagnostics.
+- Implemented a dedicated telemetry serialization and transmission function.
+- Introduced a bounded UART transmission timeout.
+- Added defensive checks for invalid peak ratio values.
+- Replaced per-buffer human-readable logs with structured JSON messages.
+- Next step: structure startup messages, validate automated JSON parsing and document the telemetry schema.

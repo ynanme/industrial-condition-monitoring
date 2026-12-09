@@ -92,6 +92,10 @@ typedef enum
 #define SPECTRAL_MIN_MAGNITUDE_G  0.01f
 #define SPECTRAL_MIN_PEAK_RATIO   10.0f
 
+
+#define TELEMETRY_SCHEMA_VERSION 1U
+#define TELEMETRY_BUFFER_SIZE    1024U
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -132,6 +136,10 @@ static float fft_magnitude[ADXL355_BUFFER_SIZE / 2 + 1];
 static float noise_work[FFT_MAX_ANALYSIS_BIN];
 
 static float hann_coherent_gain;
+
+
+static uint32_t telemetry_serialization_error_count = 0;
+static uint32_t telemetry_transmission_error_count = 0;
 
 /* USER CODE END PV */
 
@@ -374,6 +382,106 @@ static bool DetectSpectralAnomaly(float frequency_hz, float magnitude_g, float p
            peak_ratio >= SPECTRAL_MIN_PEAK_RATIO;
 }
 
+
+static void SendTelemetry(uint32_t seq,
+                          uint32_t uptime_ms,
+                          const ADXL355_Features *features,
+                          float dominant_frequency_hz,
+                          float dominant_magnitude,
+                          float noise_floor,
+                          float peak_ratio,
+                          MachineState machine_state,
+                          bool spectral_anomaly,
+                          uint32_t dropped_buffers,
+                          uint32_t dma_start_failures,
+                          uint32_t spi_errors,
+                          float processing_time_us)
+{
+    static char msg[TELEMETRY_BUFFER_SIZE];
+
+    int len = snprintf(msg, sizeof(msg),
+        "{\"version\":%u,"
+        "\"seq\":%lu,"
+        "\"uptime_ms\":%lu,"
+        "\"acceleration\":{"
+            "\"x\":{\"mean_g\":%.6f,\"std_g\":%.6f,\"p2p_g\":%.6f},"
+            "\"y\":{\"mean_g\":%.6f,\"std_g\":%.6f,\"p2p_g\":%.6f},"
+            "\"z\":{\"mean_g\":%.6f,\"std_g\":%.6f,\"p2p_g\":%.6f}"
+        "},"
+        "\"spectrum\":{"
+            "\"axis\":\"X\","
+            "\"dominant_frequency_hz\":%.6f,"
+            "\"dominant_magnitude_g\":%.6f,"
+            "\"noise_floor_g\":%.6f,"
+            "\"peak_ratio\":%.6f"
+        "},"
+        "\"condition\":{"
+            "\"vibration_g\":%.6f,"
+            "\"max_p2p_g\":%.6f,"
+            "\"state\":\"%s\","
+            "\"shock\":%s,"
+            "\"vibration_anomaly\":%s,"
+            "\"spectral_anomaly\":%s"
+        "},"
+        "\"diagnostics\":{"
+            "\"dropped_buffers\":%lu,"
+            "\"dma_start_failures\":%lu,"
+            "\"spi_errors\":%lu,"
+            "\"processing_time_us\":%.2f,"
+            "\"serialization_errors\":%lu,"
+            "\"transmission_errors\":%lu"
+        "}}\r\n",
+
+        TELEMETRY_SCHEMA_VERSION,
+        (unsigned long)seq,
+        (unsigned long)uptime_ms,
+
+        features->mean_x_g,
+        features->std_x_g,
+        features->p2p_x_g,
+
+        features->mean_y_g,
+        features->std_y_g,
+        features->p2p_y_g,
+
+        features->mean_z_g,
+        features->std_z_g,
+        features->p2p_z_g,
+
+        dominant_frequency_hz,
+        dominant_magnitude,
+        noise_floor,
+        peak_ratio,
+
+        features->vibration_level_g,
+        features->max_p2p_g,
+        MachineStateToString(machine_state),
+        DetectShock(features) ? "true" : "false",
+        features->vibration_level_g >= VIBRATION_ANOMALY_THRESHOLD_G
+            ? "true" : "false",
+        spectral_anomaly ? "true" : "false",
+
+        (unsigned long)dropped_buffers,
+        (unsigned long)dma_start_failures,
+        (unsigned long)spi_errors,
+        processing_time_us,
+        (unsigned long)telemetry_serialization_error_count,
+        (unsigned long)telemetry_transmission_error_count);
+
+    if (len <= 0 || (size_t)len >= sizeof(msg))
+    {
+        telemetry_serialization_error_count++;
+        return;
+    }
+
+    if (HAL_UART_Transmit(&huart2, (uint8_t *)msg,
+                          (uint16_t)len, 150U) != HAL_OK)
+    {
+        telemetry_transmission_error_count++;
+    }
+}
+
+
 /* USER CODE END 0 */
 
 /**
@@ -464,14 +572,7 @@ int main(void)
 	  ADXL355_Buffer *buffer_to_process = ready_buffer;
 	  if (buffer_to_process != NULL) {
 
-
-		  char msg[128];
-		  int len;
-		  len = snprintf(msg, sizeof(msg), "New buffer at %p being processed...\r\n", (void *)buffer_to_process);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-
 		  ADXL355_Features features;
-		  uint32_t start = HAL_GetTick();
 		  uint32_t start_cycles = DWT->CYCCNT;
 
 		  ProcessBuffer(buffer_to_process, &features);
@@ -482,7 +583,15 @@ int main(void)
 		  float dominant_frequency_hz = dominant_bin * ADXL355_SAMPLE_RATE_HZ / ADXL355_BUFFER_SIZE;
 		  float dominant_magnitude = fft_magnitude[dominant_bin];
 		  float noise_floor = ComputeNoiseFloor();
-		  float peak_ratio = fft_magnitude[dominant_bin] / noise_floor;
+
+		  float peak_ratio = noise_floor > 0.0f
+		      ? dominant_magnitude / noise_floor
+		      : 0.0f;
+
+		  if (!isfinite(peak_ratio))
+		  {
+		      peak_ratio = 0.0f;
+		  }
 
 		  bool spectral_anomaly =
 		      features.vibration_level_g >= VIBRATION_RUNNING_THRESHOLD_G &&
@@ -514,47 +623,28 @@ int main(void)
 
 		  previous_candidate_state = candidate_state;
 
-		  uint32_t processing_cycles = DWT->CYCCNT - start_cycles;
-		  uint32_t processing_time_ms = HAL_GetTick() - start;
-		  float processing_time_us = (float)processing_cycles / (SystemCoreClock / 1000000.0f);
 		  processed_buffer_count++;
 
-		  len = snprintf(msg, sizeof(msg), "X: mean=%fg, std=%fg, p2p=%fg, f=%fHz, magnitude=%f, ratio=%f\r\n", features.mean_x_g, features.std_x_g, features.p2p_x_g, dominant_frequency_hz, dominant_magnitude, peak_ratio);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg), "Y: mean=%fg, std=%fg, p2p=%fg\r\n", features.mean_y_g, features.std_y_g, features.p2p_y_g);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg), "Z: mean=%fg, std=%fg, p2p=%fg\r\n", features.mean_z_g, features.std_z_g, features.p2p_z_g);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg), "Vibration level: %f g\r\n", features.vibration_level_g);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg), "Machine state: %s\r\n", MachineStateToString(machine_state));
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg), "Events: %s\r\n", DetectShock(&features) ? "SHOCK" : "NONE");
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg),
-		                 "Anomaly indicators: vibration=%u, spectral=%u\r\n",
-		                 (unsigned int)(features.vibration_level_g >=
-		                                VIBRATION_ANOMALY_THRESHOLD_G),
-		                 (unsigned int)spectral_anomaly);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg), "Buffer at %p done being processed.\r\n", (void *)buffer_to_process);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-
-		  len = snprintf(msg, sizeof(msg), "Processed buffers count: %lu.\r\n", processed_buffer_count);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg), "Dropped buffers count: %lu.\r\n", dropped_buffer_count);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg), "DMA start fail count: %lu.\r\n", dma_start_fail_count);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg), "SPI errors count: %lu.\r\n", spi_error_count);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
+		  uint32_t elapsed_cycles = DWT->CYCCNT - start_cycles;
+		  float processing_time_us =
+		      (float)elapsed_cycles * 1000000.0f / SystemCoreClock;
 
 		  ready_buffer = NULL;
 
-		  len = snprintf(msg, sizeof(msg), "Processing time ms: %lu.\r\n", processing_time_ms);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
-		  len = snprintf(msg, sizeof(msg), "Processing: %lu cycles, %.2f us\r\n\n", (unsigned long)processing_cycles, processing_time_us);
-		  HAL_UART_Transmit(&huart2, (uint8_t *)msg, len, HAL_MAX_DELAY);
+		  SendTelemetry(
+		      processed_buffer_count,
+		      HAL_GetTick(),
+		      &features,
+		      dominant_frequency_hz,
+		      dominant_magnitude,
+		      noise_floor,
+		      peak_ratio,
+		      machine_state,
+		      spectral_anomaly,
+		      dropped_buffer_count,
+		      dma_start_fail_count,
+		      spi_error_count,
+		      processing_time_us);
 	  }
 
   }
