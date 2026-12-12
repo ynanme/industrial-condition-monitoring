@@ -93,8 +93,9 @@ typedef enum
 #define SPECTRAL_MIN_PEAK_RATIO   10.0f
 
 
-#define TELEMETRY_SCHEMA_VERSION 1U
-#define TELEMETRY_BUFFER_SIZE    1024U
+#define MESSAGE_SCHEMA_VERSION 1U
+#define MESSAGE_BUFFER_SIZE    1024U
+#define UART_TX_TIMEOUT_MS     150U
 
 /* USER CODE END PD */
 
@@ -138,8 +139,8 @@ static float noise_work[FFT_MAX_ANALYSIS_BIN];
 static float hann_coherent_gain;
 
 
-static uint32_t telemetry_serialization_error_count = 0;
-static uint32_t telemetry_transmission_error_count = 0;
+static uint32_t message_serialization_error_count = 0;
+static uint32_t uart_transmission_error_count = 0;
 
 /* USER CODE END PV */
 
@@ -383,7 +384,9 @@ static bool DetectSpectralAnomaly(float frequency_hz, float magnitude_g, float p
 }
 
 
-static void SendTelemetry(uint32_t seq,
+static int BuildTelemetry(char *msg,
+                          size_t capacity,
+                          uint32_t seq,
                           uint32_t uptime_ms,
                           const ADXL355_Features *features,
                           float dominant_frequency_hz,
@@ -397,10 +400,9 @@ static void SendTelemetry(uint32_t seq,
                           uint32_t spi_errors,
                           float processing_time_us)
 {
-    static char msg[TELEMETRY_BUFFER_SIZE];
-
-    int len = snprintf(msg, sizeof(msg),
+    return snprintf(msg, capacity,
         "{\"version\":%u,"
+    	"\"type\":\"telemetry\","
         "\"seq\":%lu,"
         "\"uptime_ms\":%lu,"
         "\"acceleration\":{"
@@ -432,7 +434,7 @@ static void SendTelemetry(uint32_t seq,
             "\"transmission_errors\":%lu"
         "}}\r\n",
 
-        TELEMETRY_SCHEMA_VERSION,
+		MESSAGE_SCHEMA_VERSION,
         (unsigned long)seq,
         (unsigned long)uptime_ms,
 
@@ -465,19 +467,40 @@ static void SendTelemetry(uint32_t seq,
         (unsigned long)dma_start_failures,
         (unsigned long)spi_errors,
         processing_time_us,
-        (unsigned long)telemetry_serialization_error_count,
-        (unsigned long)telemetry_transmission_error_count);
+		(unsigned long)message_serialization_error_count,
+		(unsigned long)uart_transmission_error_count);
+}
 
-    if (len <= 0 || (size_t)len >= sizeof(msg))
+
+static int BuildStatus(char *msg,
+                       size_t capacity,
+                       const char *event,
+                       uint32_t uptime_ms)
+{
+    return snprintf(msg, capacity,
+        "{\"version\":%u,"
+        "\"type\":\"status\","
+        "\"uptime_ms\":%lu,"
+        "\"event\":\"%s\"}\r\n",
+
+        MESSAGE_SCHEMA_VERSION,
+        (unsigned long)uptime_ms,
+        event);
+}
+
+
+static void SendMessage(const char *msg, size_t capacity, int len)
+{
+    if (len <= 0 || (size_t)len >= capacity)
     {
-        telemetry_serialization_error_count++;
+        message_serialization_error_count++;
         return;
     }
 
     if (HAL_UART_Transmit(&huart2, (uint8_t *)msg,
-                          (uint16_t)len, 150U) != HAL_OK)
+                          (uint16_t)len, UART_TX_TIMEOUT_MS) != HAL_OK)
     {
-        telemetry_transmission_error_count++;
+        uart_transmission_error_count++;
     }
 }
 
@@ -533,21 +556,28 @@ int main(void)
   }
 
 
-  char message[] = "Hello from STM32!\r\n";
+  static char msg[MESSAGE_BUFFER_SIZE];
+  int len;
 
-  HAL_UART_Transmit(&huart2, (uint8_t *)message, sizeof(message) - 1, HAL_MAX_DELAY);
+  len = BuildStatus(msg, sizeof(msg), "BOOT", HAL_GetTick());
+  SendMessage(msg, sizeof(msg), len);
+
 
   HAL_StatusTypeDef status;
 
   status = ADXL355_Init(&hspi2);
-  if (status == HAL_OK) {
-      char msg[] = "ADXL355 initialized.\r\n";
-      HAL_UART_Transmit(&huart2, (uint8_t *)msg, sizeof(msg) - 1, HAL_MAX_DELAY);
-  } else {
-	  char msg[] = "ADXL355 initialization failed.\r\n";
-	  HAL_UART_Transmit(&huart2, (uint8_t *)msg, sizeof(msg) - 1, HAL_MAX_DELAY);
+  if (status == HAL_OK)
+  {
+	  len = BuildStatus(msg, sizeof(msg), "ADXL355_INITIALIZED", HAL_GetTick());
+	  SendMessage(msg, sizeof(msg), len);
+  }
+  else
+  {
+	  len = BuildStatus(msg, sizeof(msg), "ADXL355_INIT_FAILED", HAL_GetTick());
+	  SendMessage(msg, sizeof(msg), len);
 	  Error_Handler();
   }
+
 
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
   DWT->CYCCNT = 0;
@@ -631,7 +661,9 @@ int main(void)
 
 		  ready_buffer = NULL;
 
-		  SendTelemetry(
+		  len = BuildTelemetry(
+		      msg,
+		      sizeof(msg),
 		      processed_buffer_count,
 		      HAL_GetTick(),
 		      &features,
@@ -645,6 +677,8 @@ int main(void)
 		      dma_start_fail_count,
 		      spi_error_count,
 		      processing_time_us);
+
+		  SendMessage(msg, sizeof(msg), len);
 	  }
 
   }

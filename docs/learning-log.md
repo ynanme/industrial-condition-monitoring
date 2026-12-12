@@ -500,3 +500,14 @@
 - Added defensive checks for invalid peak ratio values.
 - Replaced per-buffer human-readable logs with structured JSON messages.
 - Next step: structure startup messages, validate automated JSON parsing and document the telemetry schema.
+
+## Session 45 — Communication architecture and telemetry validation
+
+- Introduced structured status messages and message type discrimination.
+- Separated message serialization from UART transmission.
+- Configured and accessed the serial interface directly under Linux.
+- Introduced automated NDJSON parsing using jq.
+- Observed message corruption and sequence gaps when connecting to an already active serial stream.
+- Explored error handling and message framing recovery.
+- Next step: finalize telemetry validation, document the communication
+  protocol and close V2.
