@@ -509,5 +509,12 @@
 - Introduced automated NDJSON parsing using jq.
 - Observed message corruption and sequence gaps when connecting to an already active serial stream.
 - Explored error handling and message framing recovery.
-- Next step: finalize telemetry validation, document the communication
-  protocol and close V2.
+- Next step: finalize telemetry validation, document the communication rotocol and close V2.
+
+## Session 46 — V2 finalization
+
+- Validated nominal UART telemetry reception under Linux.
+- Documented the NDJSON communication protocol and message structure.
+- Centralized expected frequency-band parameters.
+- Documented vibration and spectral anomaly detection, hysteresis, temporal persistence and shock detection.
+- Closed V2 and identified firmware robustness as the next milestone.
