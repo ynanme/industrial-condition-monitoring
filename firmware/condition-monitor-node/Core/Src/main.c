@@ -82,6 +82,7 @@ typedef enum
 
 #define FFT_MAX_ANALYSIS_BIN 128
 
+
 #define VIBRATION_IDLE_THRESHOLD_G     0.005f
 #define VIBRATION_RUNNING_THRESHOLD_G  0.01f
 #define VIBRATION_ANOMALY_THRESHOLD_G  0.25f
@@ -91,6 +92,15 @@ typedef enum
 
 #define SPECTRAL_MIN_MAGNITUDE_G  0.01f
 #define SPECTRAL_MIN_PEAK_RATIO   10.0f
+
+#define EXPECTED_BAND_1_MIN_HZ 100.0f
+#define EXPECTED_BAND_1_MAX_HZ 120.0f
+
+#define EXPECTED_BAND_2_MIN_HZ 210.0f
+#define EXPECTED_BAND_2_MAX_HZ 235.0f
+
+#define EXPECTED_BAND_3_MIN_HZ 430.0f
+#define EXPECTED_BAND_3_MAX_HZ 465.0f
 
 
 #define MESSAGE_SCHEMA_VERSION 1U
@@ -370,9 +380,12 @@ static bool DetectShock(const ADXL355_Features *features)
 
 static bool IsExpectedFrequency(float frequency_hz)
 {
-    return (frequency_hz >= 100.0f && frequency_hz <= 120.0f) ||
-           (frequency_hz >= 210.0f && frequency_hz <= 235.0f) ||
-           (frequency_hz >= 430.0f && frequency_hz <= 465.0f);
+    return (frequency_hz >= EXPECTED_BAND_1_MIN_HZ &&
+            frequency_hz <= EXPECTED_BAND_1_MAX_HZ) ||
+           (frequency_hz >= EXPECTED_BAND_2_MIN_HZ &&
+            frequency_hz <= EXPECTED_BAND_2_MAX_HZ) ||
+           (frequency_hz >= EXPECTED_BAND_3_MIN_HZ &&
+            frequency_hz <= EXPECTED_BAND_3_MAX_HZ);
 }
 
 
