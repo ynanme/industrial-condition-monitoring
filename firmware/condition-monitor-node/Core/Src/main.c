@@ -29,6 +29,7 @@
 #include "arm_math.h"
 
 #include "adxl355.h"
+#include "condition_monitoring.h"
 
 /* USER CODE END Includes */
 
@@ -62,13 +63,6 @@ typedef struct
     float vibration_level_g;
     float max_p2p_g;
 } ADXL355_Features;
-
-typedef enum
-{
-    MACHINE_STATE_IDLE,
-    MACHINE_STATE_RUNNING,
-	MACHINE_STATE_ANOMALY
-} MachineState;
 
 /* USER CODE END PTD */
 
@@ -330,73 +324,6 @@ static void ProcessBuffer(const ADXL355_Buffer *buffer, ADXL355_Features *featur
 }
 
 
-static MachineState ClassifyMachineState(const ADXL355_Features *features, MachineState previous_state, bool spectral_anomaly)
-{
-	if (features->vibration_level_g >= VIBRATION_ANOMALY_THRESHOLD_G ||
-	    spectral_anomaly)
-	{
-	    return MACHINE_STATE_ANOMALY;
-	}
-
-    if (features->vibration_level_g <= VIBRATION_IDLE_THRESHOLD_G)
-    {
-        return MACHINE_STATE_IDLE;
-    }
-
-    if (features->vibration_level_g >= VIBRATION_RUNNING_THRESHOLD_G ||
-        previous_state == MACHINE_STATE_ANOMALY)
-    {
-        return MACHINE_STATE_RUNNING;
-    }
-
-    return previous_state;
-}
-
-
-static const char *MachineStateToString(MachineState state)
-{
-    switch (state)
-    {
-        case MACHINE_STATE_IDLE:
-            return "IDLE";
-
-        case MACHINE_STATE_RUNNING:
-            return "RUNNING";
-
-        case MACHINE_STATE_ANOMALY:
-            return "ANOMALY";
-
-        default:
-            return "UNKNOWN";
-    }
-}
-
-
-static bool DetectShock(const ADXL355_Features *features)
-{
-    return features->max_p2p_g >= P2P_SHOCK_THRESHOLD_G;
-}
-
-
-static bool IsExpectedFrequency(float frequency_hz)
-{
-    return (frequency_hz >= EXPECTED_BAND_1_MIN_HZ &&
-            frequency_hz <= EXPECTED_BAND_1_MAX_HZ) ||
-           (frequency_hz >= EXPECTED_BAND_2_MIN_HZ &&
-            frequency_hz <= EXPECTED_BAND_2_MAX_HZ) ||
-           (frequency_hz >= EXPECTED_BAND_3_MIN_HZ &&
-            frequency_hz <= EXPECTED_BAND_3_MAX_HZ);
-}
-
-
-static bool DetectSpectralAnomaly(float frequency_hz, float magnitude_g, float peak_ratio)
-{
-    return !IsExpectedFrequency(frequency_hz) &&
-           magnitude_g >= SPECTRAL_MIN_MAGNITUDE_G &&
-           peak_ratio >= SPECTRAL_MIN_PEAK_RATIO;
-}
-
-
 static int BuildTelemetry(char *msg,
                           size_t capacity,
                           uint32_t seq,
@@ -406,8 +333,7 @@ static int BuildTelemetry(char *msg,
                           float dominant_magnitude,
                           float noise_floor,
                           float peak_ratio,
-                          MachineState machine_state,
-                          bool spectral_anomaly,
+						  const ConditionResult *condition,
                           uint32_t dropped_buffers,
                           uint32_t dma_start_failures,
                           uint32_t spi_errors,
@@ -470,11 +396,10 @@ static int BuildTelemetry(char *msg,
 
         features->vibration_level_g,
         features->max_p2p_g,
-        MachineStateToString(machine_state),
-        DetectShock(features) ? "true" : "false",
-        features->vibration_level_g >= VIBRATION_ANOMALY_THRESHOLD_G
-            ? "true" : "false",
-        spectral_anomaly ? "true" : "false",
+		MachineStateToString(condition->state),
+		condition->shock ? "true" : "false",
+		condition->vibration_anomaly ? "true" : "false",
+		condition->spectral_anomaly ? "true" : "false",
 
         (unsigned long)dropped_buffers,
         (unsigned long)dma_start_failures,
@@ -598,9 +523,8 @@ int main(void)
 
 
   uint32_t processed_buffer_count = 0;
-  MachineState machine_state = MACHINE_STATE_IDLE;
-  MachineState previous_candidate_state = MACHINE_STATE_IDLE;
-  uint32_t state_transition_count = 0;
+  ConditionMonitor monitor;
+  ConditionMonitor_Init(&monitor);
 
   /* USER CODE END 2 */
 
@@ -636,35 +560,14 @@ int main(void)
 		      peak_ratio = 0.0f;
 		  }
 
-		  bool spectral_anomaly =
-		      features.vibration_level_g >= VIBRATION_RUNNING_THRESHOLD_G &&
-		      DetectSpectralAnomaly(dominant_frequency_hz,
-		                            dominant_magnitude,
-		                            peak_ratio);
-
-		  MachineState candidate_state =
-		      ClassifyMachineState(&features, machine_state, spectral_anomaly);
-
-		  if (candidate_state == machine_state)
-		  {
-		      state_transition_count = 0;
-		  }
-		  else if (candidate_state == previous_candidate_state)
-		  {
-		      state_transition_count++;
-		  }
-		  else
-		  {
-		      state_transition_count = 1;
-		  }
-
-		  if (state_transition_count >= STATE_CONFIRMATION_BUFFERS)
-		  {
-		      machine_state = candidate_state;
-		      state_transition_count = 0;
-		  }
-
-		  previous_candidate_state = candidate_state;
+		  ConditionResult condition = ConditionMonitor_Update(
+		      &monitor,
+		      features.vibration_level_g,
+		      features.max_p2p_g,
+		      dominant_frequency_hz,
+		      dominant_magnitude,
+		      peak_ratio
+		  );
 
 		  processed_buffer_count++;
 
@@ -684,8 +587,7 @@ int main(void)
 		      dominant_magnitude,
 		      noise_floor,
 		      peak_ratio,
-		      machine_state,
-		      spectral_anomaly,
+			  &condition,
 		      dropped_buffer_count,
 		      dma_start_fail_count,
 		      spi_error_count,

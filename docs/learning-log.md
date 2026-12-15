@@ -518,3 +518,21 @@
 - Centralized expected frequency-band parameters.
 - Documented vibration and spectral anomaly detection, hysteresis, temporal persistence and shock detection.
 - Closed V2 and identified firmware robustness as the next milestone.
+
+## Session 47 — Firmware architecture and modularization
+
+- Reviewed the existing firmware architecture and module responsibilities.
+- Distinguished hardware-dependent and hardware-independent logic.
+- Defined the target modular firmware architecture.
+- Defined ConditionMonitor and ConditionResult structures.
+- Next step: define the public condition monitoring API and extract the classification logic from main.c.
+
+## Session 48 — Module interfaces and encapsulation in C
+
+- Explored low coupling and high cohesion as software design principles.
+- Distinguished public interfaces from private implementation details.
+- Understood internal and external linkage in C and the role of `static` functions.
+- Applied caller-owned state management to separate persistent context from per-call results.
+- Compared passing structures by pointer and returning structures by value.
+- Understood how hardware-independent modules enable host-based testing.
+- Introduced regression testing to verify behavior preservation during refactoring.
