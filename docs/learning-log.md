@@ -536,3 +536,12 @@
 - Compared passing structures by pointer and returning structures by value.
 - Understood how hardware-independent modules enable host-based testing.
 - Introduced regression testing to verify behavior preservation during refactoring.
+
+## Session 49 — Host-based unit testing
+
+- Distinguished unit, integration, system and regression testing.
+- Understood host-based testing of hardware-independent embedded software.
+- Explored assertions, process exit statuses and automated test validation.
+- Distinguished black-box and white-box testing.
+- Explored table-driven testing, boundary value testing and stateful testing.
+- Understood dependency-based builds with Make, prerequisites and phony targets.
