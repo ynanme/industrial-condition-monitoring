@@ -545,3 +545,11 @@
 - Distinguished black-box and white-box testing.
 - Explored table-driven testing, boundary value testing and stateful testing.
 - Understood dependency-based builds with Make, prerequisites and phony targets.
+
+## Session 50 — Signal processing modularization
+
+- Distinguished persistent state, initialized context and scratch memory.
+- Distinguished memory ownership from variable lifetime.
+- Compared caller-owned and module-owned memory in terms of instance management encapsulation and memory reuse.
+- Understood reentrancy and the limitations of shared mutable workspaces.
+- Explored shared data contracts and private module dependencies.
