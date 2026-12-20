@@ -553,3 +553,13 @@
 - Compared caller-owned and module-owned memory in terms of instance management encapsulation and memory reuse.
 - Understood reentrancy and the limitations of shared mutable workspaces.
 - Explored shared data contracts and private module dependencies.
+
+## Session 51 — Numerical unit testing
+- Explored native compilation of architecture-independent third-party code.
+- Understood executable metadata, ELF architecture and dynamic linking.
+- Distinguished standard output from standard error.
+- Explored absolute and relative tolerances in floating-point comparisons.
+- Distinguished integer truncation from rounding and their impact on quantization.
+- Explored type-generic mathematics and generic selection in C.
+- Understood synthetic signals as deterministic inputs for numerical testing.
+- Applied bin-centered frequencies to avoid scalloping loss in FFT amplitude validation.
