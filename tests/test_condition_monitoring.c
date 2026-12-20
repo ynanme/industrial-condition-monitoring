@@ -202,7 +202,7 @@ int main(void)
     TestAnomalyRecovery();
     TestDetectionIndicators();
 
-    printf("All tests passed.\n");
+    printf("All condition monitoring tests passed.\n");
 
     return 0;
 }
