@@ -22,14 +22,13 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
-#include <stdio.h>
 #include <stdbool.h>
-
 
 #include "adxl355.h"
 #include "condition_monitoring.h"
 #include "sample_buffer.h"
 #include "signal_processing.h"
+#include "telemetry.h"
 
 /* USER CODE END Includes */
 
@@ -42,7 +41,6 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 
-#define MESSAGE_SCHEMA_VERSION 1U
 #define MESSAGE_BUFFER_SIZE    1024U
 #define UART_TX_TIMEOUT_MS     150U
 
@@ -94,109 +92,6 @@ static void MX_SPI2_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
-
-static int BuildTelemetry(char *msg,
-                          size_t capacity,
-                          uint32_t seq,
-                          uint32_t uptime_ms,
-                          const ADXL355_Features *features,
-                          float dominant_frequency_hz,
-                          float dominant_magnitude,
-                          float noise_floor,
-                          float peak_ratio,
-						  const ConditionResult *condition,
-                          uint32_t dropped_buffers,
-                          uint32_t dma_start_failures,
-                          uint32_t spi_errors,
-                          float processing_time_us)
-{
-    return snprintf(msg, capacity,
-        "{\"version\":%u,"
-    	"\"type\":\"telemetry\","
-        "\"seq\":%lu,"
-        "\"uptime_ms\":%lu,"
-        "\"acceleration\":{"
-            "\"x\":{\"mean_g\":%.6f,\"std_g\":%.6f,\"p2p_g\":%.6f},"
-            "\"y\":{\"mean_g\":%.6f,\"std_g\":%.6f,\"p2p_g\":%.6f},"
-            "\"z\":{\"mean_g\":%.6f,\"std_g\":%.6f,\"p2p_g\":%.6f}"
-        "},"
-        "\"spectrum\":{"
-            "\"axis\":\"X\","
-            "\"dominant_frequency_hz\":%.6f,"
-            "\"dominant_magnitude_g\":%.6f,"
-            "\"noise_floor_g\":%.6f,"
-            "\"peak_ratio\":%.6f"
-        "},"
-        "\"condition\":{"
-            "\"vibration_g\":%.6f,"
-            "\"max_p2p_g\":%.6f,"
-            "\"state\":\"%s\","
-            "\"shock\":%s,"
-            "\"vibration_anomaly\":%s,"
-            "\"spectral_anomaly\":%s"
-        "},"
-        "\"diagnostics\":{"
-            "\"dropped_buffers\":%lu,"
-            "\"dma_start_failures\":%lu,"
-            "\"spi_errors\":%lu,"
-            "\"processing_time_us\":%.2f,"
-            "\"serialization_errors\":%lu,"
-            "\"transmission_errors\":%lu"
-        "}}\r\n",
-
-		MESSAGE_SCHEMA_VERSION,
-        (unsigned long)seq,
-        (unsigned long)uptime_ms,
-
-        features->mean_x_g,
-        features->std_x_g,
-        features->p2p_x_g,
-
-        features->mean_y_g,
-        features->std_y_g,
-        features->p2p_y_g,
-
-        features->mean_z_g,
-        features->std_z_g,
-        features->p2p_z_g,
-
-        dominant_frequency_hz,
-        dominant_magnitude,
-        noise_floor,
-        peak_ratio,
-
-        features->vibration_level_g,
-        features->max_p2p_g,
-		MachineStateToString(condition->state),
-		condition->shock ? "true" : "false",
-		condition->vibration_anomaly ? "true" : "false",
-		condition->spectral_anomaly ? "true" : "false",
-
-        (unsigned long)dropped_buffers,
-        (unsigned long)dma_start_failures,
-        (unsigned long)spi_errors,
-        processing_time_us,
-		(unsigned long)message_serialization_error_count,
-		(unsigned long)uart_transmission_error_count);
-}
-
-
-static int BuildStatus(char *msg,
-                       size_t capacity,
-                       const char *event,
-                       uint32_t uptime_ms)
-{
-    return snprintf(msg, capacity,
-        "{\"version\":%u,"
-        "\"type\":\"status\","
-        "\"uptime_ms\":%lu,"
-        "\"event\":\"%s\"}\r\n",
-
-        MESSAGE_SCHEMA_VERSION,
-        (unsigned long)uptime_ms,
-        event);
-}
 
 
 static void SendMessage(const char *msg, size_t capacity, int len)
@@ -264,7 +159,7 @@ int main(void)
   static char msg[MESSAGE_BUFFER_SIZE];
   int len;
 
-  len = BuildStatus(msg, sizeof(msg), "BOOT", HAL_GetTick());
+  len = Telemetry_BuildStatus(msg, sizeof(msg), "BOOT", HAL_GetTick());
   SendMessage(msg, sizeof(msg), len);
 
 
@@ -273,12 +168,12 @@ int main(void)
   status = ADXL355_Init(&hspi2);
   if (status == HAL_OK)
   {
-	  len = BuildStatus(msg, sizeof(msg), "ADXL355_INITIALIZED", HAL_GetTick());
+	  len = Telemetry_BuildStatus(msg, sizeof(msg), "ADXL355_INITIALIZED", HAL_GetTick());
 	  SendMessage(msg, sizeof(msg), len);
   }
   else
   {
-	  len = BuildStatus(msg, sizeof(msg), "ADXL355_INIT_FAILED", HAL_GetTick());
+	  len = Telemetry_BuildStatus(msg, sizeof(msg), "ADXL355_INIT_FAILED", HAL_GetTick());
 	  SendMessage(msg, sizeof(msg), len);
 	  Error_Handler();
   }
@@ -336,21 +231,24 @@ int main(void)
 
 	      ready_buffer = NULL;
 
-	      len = BuildTelemetry(
+	      TelemetryDiagnostics diagnostics = {
+	          .dropped_buffers = dropped_buffer_count,
+	          .dma_start_failures = dma_start_fail_count,
+	          .spi_errors = spi_error_count,
+	          .processing_time_us = processing_time_us,
+	          .serialization_errors = message_serialization_error_count,
+	          .transmission_errors = uart_transmission_error_count
+	      };
+
+	      len = Telemetry_Build(
 	          msg,
 	          sizeof(msg),
 	          processed_buffer_count,
 	          HAL_GetTick(),
 	          &features,
-	          spectrum.dominant_frequency_hz,
-	          spectrum.dominant_magnitude_g,
-	          spectrum.noise_floor_g,
-	          spectrum.peak_ratio,
+	          &spectrum,
 	          &condition,
-	          dropped_buffer_count,
-	          dma_start_fail_count,
-	          spi_error_count,
-	          processing_time_us
+	          &diagnostics
 	      );
 
 	      SendMessage(msg, sizeof(msg), len);

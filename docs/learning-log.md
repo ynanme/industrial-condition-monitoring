@@ -563,3 +563,12 @@
 - Explored type-generic mathematics and generic selection in C.
 - Understood synthetic signals as deterministic inputs for numerical testing.
 - Applied bin-centered frequencies to avoid scalloping loss in FFT amplitude validation.
+
+## Session 52 — Telemetry modularization
+
+- Distinguished serialization from transport.
+- Understood justified dependencies between software modules.
+- Explored platform-dependent integer types and portable format specifiers.
+- Understood the return value and truncation semantics of snprintf.
+- Explored designated initializers and diagnostic snapshots.
+- Distinguished individual counter reads from an atomic snapshot.
