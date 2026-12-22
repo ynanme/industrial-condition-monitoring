@@ -572,3 +572,13 @@
 - Understood the return value and truncation semantics of snprintf.
 - Explored designated initializers and diagnostic snapshots.
 - Distinguished individual counter reads from an atomic snapshot.
+
+## Session 53 — Telemetry unit testing
+
+- Distinguished compilation dependencies from linking dependencies.
+- Compared exact string comparison with structural JSON validation.
+- Explored test fixtures and isolation of module responsibilities.
+- Distinguished array size, pointer size and string length.
+- Explored sentinel values for detecting out-of-bounds writes.
+- Understood the test oracle problem and test brittleness.
+- Discovered mutation testing, property-based testing and differential testing.
