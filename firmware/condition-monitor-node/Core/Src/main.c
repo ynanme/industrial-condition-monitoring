@@ -24,6 +24,7 @@
 
 #include <stdbool.h>
 
+#include "acquisition.h"
 #include "adxl355.h"
 #include "condition_monitoring.h"
 #include "sample_buffer.h"
@@ -61,18 +62,6 @@ TIM_HandleTypeDef htim2;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-
-static ADXL355_Buffer buffer_a;
-static ADXL355_Buffer buffer_b;
-
-static ADXL355_Buffer *active_buffer = &buffer_a;
-static ADXL355_Buffer * volatile ready_buffer = NULL;
-
-static volatile uint32_t dropped_buffer_count = 0;
-
-static volatile uint32_t drdy_events = 0;
-static volatile uint32_t dma_start_fail_count = 0;
-static volatile uint32_t spi_error_count = 0;
 
 static uint32_t message_serialization_error_count = 0;
 static uint32_t uart_transmission_error_count = 0;
@@ -198,7 +187,8 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
 
-	  ADXL355_Buffer *buffer_to_process = ready_buffer;
+	  const ADXL355_Buffer *buffer_to_process =
+	      Acquisition_GetReadyBuffer();
 
 	  if (buffer_to_process != NULL)
 	  {
@@ -229,12 +219,15 @@ int main(void)
 	      float processing_time_us =
 	          (float)elapsed_cycles * 1000000.0f / SystemCoreClock;
 
-	      ready_buffer = NULL;
+	      Acquisition_ReleaseBuffer();
+
+	      AcquisitionDiagnostics acquisition_diagnostics =
+	          Acquisition_GetDiagnostics();
 
 	      TelemetryDiagnostics diagnostics = {
-	          .dropped_buffers = dropped_buffer_count,
-	          .dma_start_failures = dma_start_fail_count,
-	          .spi_errors = spi_error_count,
+	          .dropped_buffers = acquisition_diagnostics.dropped_buffers,
+	          .dma_start_failures = acquisition_diagnostics.dma_start_failures,
+	          .spi_errors = acquisition_diagnostics.spi_errors,
 	          .processing_time_us = processing_time_us,
 	          .serialization_errors = message_serialization_error_count,
 	          .transmission_errors = uart_transmission_error_count
@@ -508,48 +501,30 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     }
 }
 
+
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
-	if (GPIO_Pin == ADXL355_DRDY_Pin) {
-		drdy_events++;
-		if (ADXL355_StartReadDMA(&hspi2) != HAL_OK) {
-			dma_start_fail_count++;
-		}
-	}
+    if (GPIO_Pin == ADXL355_DRDY_Pin)
+    {
+        Acquisition_OnDataReady(&hspi2);
+    }
 }
+
 
 void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
 {
     if (hspi->Instance == SPI2)
     {
-        int32_t x_raw, y_raw, z_raw;
-        ADXL355_CompleteReadDMA(&x_raw, &y_raw, &z_raw);
-
-        active_buffer->x[active_buffer->index] = x_raw;
-        active_buffer->y[active_buffer->index] = y_raw;
-        active_buffer->z[active_buffer->index] = z_raw;
-        active_buffer->index++;
-
-        if (active_buffer->index == ADXL355_BUFFER_SIZE) {
-        	if (ready_buffer == NULL) {
-        		ready_buffer = active_buffer;
-				if (active_buffer == &buffer_a) {
-					active_buffer = &buffer_b;
-				} else {
-					active_buffer = &buffer_a;
-				}
-        	} else {
-        		dropped_buffer_count++;
-        	}
-			active_buffer->index = 0;
-        }
+        Acquisition_OnTransferComplete();
     }
 }
 
+
 void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
 {
-    if (hspi->Instance == SPI2) {
-        spi_error_count++;
+    if (hspi->Instance == SPI2)
+    {
+        Acquisition_OnTransferError();
     }
 }
 

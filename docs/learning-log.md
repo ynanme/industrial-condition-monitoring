@@ -582,3 +582,12 @@
 - Explored sentinel values for detecting out-of-bounds writes.
 - Understood the test oracle problem and test brittleness.
 - Discovered mutation testing, property-based testing and differential testing.
+
+## Session 54 — Acquisition modularization
+- Distinguished device driver responsibilities from acquisition management.
+- Explored zero-copy buffer sharing, ownership and lifetime.
+- Distinguished volatile pointers from pointers to volatile data.
+- Understood why volatile does not guarantee synchronization.
+- Distinguished module interfaces from external communication protocols.
+- Explored the limitations of DRY when modeling distinct concepts.
+- Understood structure return-by-value semantics in C.
