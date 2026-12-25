@@ -63,6 +63,8 @@ UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
 
+static volatile bool acquisition_enabled = false;
+
 static uint32_t message_serialization_error_count = 0;
 static uint32_t uart_transmission_error_count = 0;
 
@@ -157,6 +159,7 @@ int main(void)
   status = ADXL355_Init(&hspi2);
   if (status == HAL_OK)
   {
+	  acquisition_enabled = true;
 	  len = Telemetry_BuildStatus(msg, sizeof(msg), "ADXL355_INITIALIZED", HAL_GetTick());
 	  SendMessage(msg, sizeof(msg), len);
   }
@@ -504,7 +507,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
-    if (GPIO_Pin == ADXL355_DRDY_Pin)
+    if (GPIO_Pin == ADXL355_DRDY_Pin && acquisition_enabled)
     {
         Acquisition_OnDataReady(&hspi2);
     }

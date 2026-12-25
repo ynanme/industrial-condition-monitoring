@@ -163,6 +163,11 @@ HAL_StatusTypeDef ADXL355_ReadAcceleration(SPI_HandleTypeDef *hspi, int32_t *x_r
 
 HAL_StatusTypeDef ADXL355_StartReadDMA(SPI_HandleTypeDef *hspi)
 {
+	if (HAL_SPI_GetState(hspi) != HAL_SPI_STATE_READY)
+	{
+		return HAL_BUSY;
+	}
+
     dma_tx[0] = (ADXL355_REG_XDATA3 << 1) | 0x01;
 
     for (uint8_t i = 1; i < ADXL355_DMA_TRANSFER_SIZE; i++)

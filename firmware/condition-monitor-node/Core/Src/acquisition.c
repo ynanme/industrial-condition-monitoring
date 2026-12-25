@@ -75,8 +75,19 @@ void Acquisition_OnTransferComplete(void)
 }
 
 
+void ADXL355_HandleReadDMAError(void)
+{
+    HAL_GPIO_WritePin(
+        ADXL355_CS_GPIO_Port,
+        ADXL355_CS_Pin,
+        GPIO_PIN_SET
+    );
+}
+
+
 void Acquisition_OnTransferError(void)
 {
+    ADXL355_HandleReadDMAError();
     spi_error_count++;
 }
 

@@ -22,6 +22,8 @@ void Acquisition_OnDataReady(SPI_HandleTypeDef *hspi);
 
 void Acquisition_OnTransferComplete(void);
 
+void ADXL355_HandleReadDMAError(void);
+
 void Acquisition_OnTransferError(void);
 
 AcquisitionDiagnostics Acquisition_GetDiagnostics(void);

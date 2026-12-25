@@ -591,3 +591,10 @@
 - Distinguished module interfaces from external communication protocols.
 - Explored the limitations of DRY when modeling distinct concepts.
 - Understood structure return-by-value semantics in C.
+
+## Session 55 — Acquisition robustness
+- Explored race conditions between peripheral initialization and interrupt-driven acquisition.
+- Distinguished lifecycle gating from resource availability checks.
+- Distinguished hardware transfer completion from software transaction completion.
+- Understood why successful asynchronous initiation does not guarantee successful execution.
+- Distinguished error handling from error recovery.
